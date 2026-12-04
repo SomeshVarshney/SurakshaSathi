@@ -138,12 +138,18 @@ export function ScamDrillPage() {
 
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 space-y-2">
         <h1 className="text-2xl sm:text-3xl font-extrabold text-navy-900">
-          {language === 'en-IN' ? 'Scam Practice Drill' : 'Scam Pehchanne ka Abhyas'}
+          {language === 'hi-IN'
+            ? 'स्कैम पहचानने का अभ्यास'
+            : language === 'hinglish'
+              ? 'Scam Pehchanne ka Abhyas'
+              : 'Scam Practice Drill'}
         </h1>
         <p className="text-lg text-slate-700">
-          {language === 'en-IN'
-            ? 'Practise safely with a fictional caller. You can refuse or hang up anytime.'
-            : 'Ek nakli call ke saath surakshit abhyas karein. Aap kabhi bhi mana kar sakte hain ya call kaat sakte hain.'}
+          {language === 'hi-IN'
+            ? 'एक नकली कॉल के साथ सुरक्षित अभ्यास करें। आप कभी भी मना कर सकते हैं या कॉल काट सकते हैं।'
+            : language === 'hinglish'
+              ? 'Ek nakli call ke saath surakshit abhyas karein. Aap kabhi bhi mana kar sakte hain ya call kaat sakte hain.'
+              : 'Practise safely with a fictional caller. You can refuse or hang up anytime.'}
         </p>
       </div>
 

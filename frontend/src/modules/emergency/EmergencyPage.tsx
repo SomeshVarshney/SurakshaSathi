@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { BilingualSummaryCard } from '../../components/BilingualSummaryCard';
 import { VoiceButton } from '../../components/VoiceButton';
 import { useLanguage } from '../../hooks/useLanguage';
 import { apiService } from '../../services/apiService';
@@ -19,7 +20,7 @@ import { EmergencySummaryResponse } from '../../types';
 
 const IMMEDIATE_SPEECH = {
   'hi-IN':
-    'Sabse pehle shaant rahiye. Agar aapke paise chale gaye hain, abhi 1930 par call kijiye. Apne bank ke official customer-care number par bhi turant sampark kijiye. Kisi ko OTP ya PIN mat batayiye.',
+    'सबसे पहले शांत रहिए। अगर आपके पैसे चले गए हैं, तो अभी 1930 पर कॉल कीजिए। अपने बैंक के आधिकारिक कस्टमर-केयर नंबर पर भी तुरंत संपर्क कीजिए। किसी को OTP या PIN मत बताइए।',
   hinglish:
     'Sabse pehle shaant rahiye. Agar aapke paise gaye hain, abhi 1930 par call karein aur apne bank ke official customer-care number par turant contact karein. Kisi ko OTP ya PIN mat batayein.',
   'en-IN':
@@ -240,6 +241,8 @@ export function EmergencyPage() {
               </div>
             </div>
           )}
+
+          {summary.bilingualSummary && <BilingualSummaryCard data={summary.bilingualSummary} />}
         </div>
       ) : currentQuestion ? (
         <div className="bg-white border-2 border-slate-200 rounded-2xl p-6 space-y-5 shadow-sm">

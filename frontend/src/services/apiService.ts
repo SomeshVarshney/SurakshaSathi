@@ -1,4 +1,6 @@
 import {
+  BilingualSummaryResponse,
+  ConversationTurn,
   DrillEvaluateResponse,
   DrillRespondResponse,
   DrillScenarioId,
@@ -8,6 +10,7 @@ import {
   EmergencySummaryResponse,
   FollowUpAnswer,
   ScamAnalyzeResponse,
+  ScamClassification,
   SupportedLanguage,
   SyntheticScamExample,
 } from '../types';
@@ -33,12 +36,31 @@ export const apiService = {
   async analyzeScam(
     message: string,
     language: SupportedLanguage,
-    followUpAnswers: FollowUpAnswer[] = []
+    followUpAnswers: FollowUpAnswer[] = [],
+    options?: {
+      recentLanguage?: SupportedLanguage;
+      conversationHistory?: ConversationTurn[];
+    }
   ): Promise<ScamAnalyzeResponse> {
     return postJson<ScamAnalyzeResponse>('/scam/analyze', {
       message,
       language,
       followUpAnswers,
+      recentLanguage: options?.recentLanguage,
+      conversationHistory: options?.conversationHistory || [],
+      voiceConfig: { preferEdgeTts: true, femaleVoiceOnly: true },
+    });
+  },
+
+  async getScamSummary(
+    conversationHistory: ConversationTurn[],
+    classification: ScamClassification,
+    preferredLanguage: SupportedLanguage
+  ): Promise<BilingualSummaryResponse> {
+    return postJson<BilingualSummaryResponse>('/scam/summary', {
+      conversationHistory,
+      classification,
+      preferredLanguage,
     });
   },
 
@@ -98,5 +120,32 @@ export const apiService = {
 
   async evaluateDrill(scenarioId: string): Promise<DrillEvaluateResponse> {
     return postJson<DrillEvaluateResponse>('/drill/evaluate', { scenarioId });
+  },
+
+  async transcribeAudio(
+    audioBase64: string,
+    mimeType: string,
+    language: SupportedLanguage
+  ): Promise<{ available: boolean; transcript?: string; error?: string }> {
+    return postJson<{ available: boolean; transcript?: string; error?: string }>('/voice/transcribe', {
+      audioBase64,
+      mimeType,
+      language,
+    });
+  },
+
+  async synthesizeEdgeTts(text: string, language: SupportedLanguage): Promise<string | null> {
+    try {
+      const res = await fetch(`${API_BASE}/voice/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, language }),
+      });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return URL.createObjectURL(blob);
+    } catch {
+      return null;
+    }
   },
 };

@@ -1,6 +1,7 @@
-import { Mic, MicOff, RotateCcw, Volume2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Loader2, Mic, MicOff, Radio, RotateCcw, Square, Volume2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../hooks/useLanguage';
+import { apiService } from '../services/apiService';
 import { RecognitionStatus, voiceService } from '../services/voiceService';
 
 interface VoiceButtonProps {
@@ -14,6 +15,11 @@ export function VoiceButton({ onTranscript, disabled = false, label }: VoiceButt
   const [status, setStatus] = useState<RecognitionStatus>(voiceService.getRecognitionStatus());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(voiceService.getIsSpeaking());
+  const [isRecordingFallback, setIsRecordingFallback] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<BlobPart[]>([]);
 
   useEffect(() => {
     voiceService.setCallbacks({
@@ -31,9 +37,14 @@ export function VoiceButton({ onTranscript, disabled = false, label }: VoiceButt
   }, [onTranscript]);
 
   const isListening = status === 'listening';
+  const showMediaFallback =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== 'undefined' &&
+    (status === 'unsupported' || status === 'error');
 
   const handleToggle = () => {
-    if (disabled) return;
+    if (disabled || isTranscribing) return;
     setErrorMsg(null);
     if (isListening) {
       voiceService.stopListening();
@@ -42,11 +53,72 @@ export function VoiceButton({ onTranscript, disabled = false, label }: VoiceButt
     }
   };
 
+  const handleMediaFallbackToggle = async () => {
+    if (disabled || isTranscribing) return;
+    setErrorMsg(null);
+
+    if (isRecordingFallback && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setIsRecordingFallback(false);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      chunksRef.current = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+        setIsTranscribing(true);
+        try {
+          const base64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              const res = String(reader.result || '');
+              resolve(res.split(',')[1] || '');
+            };
+            reader.onerror = () => reject(new Error('Failed to read audio recording'));
+            reader.readAsDataURL(blob);
+          });
+
+          const result = await apiService.transcribeAudio(base64, mimeType, language);
+          if (result.transcript) {
+            onTranscript(result.transcript, true);
+            setErrorMsg(null);
+          } else {
+            setErrorMsg(result.error || 'Could not transcribe audio. Please try again.');
+          }
+        } catch (err) {
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : 'Audio transcription failed. Please type your message instead.'
+          );
+        } finally {
+          setIsTranscribing(false);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecordingFallback(true);
+    } catch {
+      setErrorMsg('Microphone permission denied or unavailable. Please allow mic access or type below.');
+    }
+  };
+
   const defaultLabel =
     language === 'hi-IN'
       ? isListening
-        ? 'Sun raha hoon... (Rokne ke liye dabayein)'
-        : 'Bolne ke liye yahan dabayein'
+        ? 'सुन रहा हूँ... (रोकने के लिए दबाएं)'
+        : 'बोलने के लिए यहां दबाएं'
       : language === 'hinglish'
         ? isListening
           ? 'Sun raha hoon... (Stop karne ke liye tap karein)'
@@ -60,13 +132,13 @@ export function VoiceButton({ onTranscript, disabled = false, label }: VoiceButt
       <button
         type="button"
         onClick={handleToggle}
-        disabled={disabled}
+        disabled={disabled || isTranscribing}
         aria-pressed={isListening}
         className={`w-full max-w-sm min-h-[84px] rounded-2xl px-6 py-4 flex items-center justify-center gap-4 text-xl font-bold shadow-lg transition-all ${
           isListening
             ? 'bg-red-600 text-white ring-4 ring-red-200'
             : 'bg-navy-800 text-white hover:bg-navy-900'
-        } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+        } ${disabled || isTranscribing ? 'opacity-50 cursor-not-allowed' : ''}`}
       >
         {isListening ? <MicOff className="w-9 h-9 shrink-0" /> : <Mic className="w-9 h-9 shrink-0" />}
         <span>{label || defaultLabel}</span>
@@ -86,6 +158,40 @@ export function VoiceButton({ onTranscript, disabled = false, label }: VoiceButt
           <Volume2 className="w-5 h-5" />
           <span>{language === 'en-IN' ? 'Speaking...' : 'Bol raha hoon...'}</span>
         </div>
+      )}
+
+      {(showMediaFallback || isRecordingFallback || isTranscribing) && (
+        <button
+          type="button"
+          onClick={handleMediaFallbackToggle}
+          disabled={disabled || isTranscribing}
+          className={`min-h-[52px] inline-flex items-center justify-center gap-2 font-bold px-5 py-2 rounded-xl border-2 ${
+            isRecordingFallback
+              ? 'bg-red-600 border-red-700 text-white'
+              : 'bg-navy-50 border-navy-300 text-navy-900 hover:bg-navy-100'
+          }`}
+        >
+          {isTranscribing ? (
+            <>
+              <Loader2 className="w-5 h-5 animate-spin" />
+              <span>{language === 'en-IN' ? 'Transcribing audio...' : 'Awaaz samajh raha hoon...'}</span>
+            </>
+          ) : isRecordingFallback ? (
+            <>
+              <Square className="w-5 h-5" />
+              <span>{language === 'en-IN' ? 'Stop Recording' : 'Recording Rokein'}</span>
+            </>
+          ) : (
+            <>
+              <Radio className="w-5 h-5" />
+              <span>
+                {language === 'en-IN'
+                  ? 'Record Audio (Fallback)'
+                  : 'Awaaz Record Karein (Fallback)'}
+              </span>
+            </>
+          )}
+        </button>
       )}
 
       {errorMsg && (

@@ -6,9 +6,23 @@ export type SupportedLanguage = z.infer<typeof LanguageSchema>;
 export const ScamClassificationSchema = z.enum(['SCAM', 'LOOKS_SAFE', 'NOT_SURE']);
 export type ScamClassification = z.infer<typeof ScamClassificationSchema>;
 
+export const ConversationTurnSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  text: z.string().max(1500),
+  language: LanguageSchema.optional(),
+});
+
 export const ScamAnalyzeRequestSchema = z.object({
   message: z.string().trim().min(1, 'Message is required').max(3000),
   language: LanguageSchema.default('hi-IN'),
+  recentLanguage: LanguageSchema.optional(),
+  conversationHistory: z.array(ConversationTurnSchema).max(20).optional().default([]),
+  voiceConfig: z
+    .object({
+      preferEdgeTts: z.boolean().optional().default(true),
+      femaleVoiceOnly: z.boolean().optional().default(true),
+    })
+    .optional(),
   followUpAnswers: z
     .array(
       z.object({
@@ -25,9 +39,19 @@ export const ScamAnalyzeResponseSchema = z.object({
   reason: z.string().min(1),
   nextAction: z.string().min(1),
   spokenResponse: z.string().min(1),
+  speechText: z.string().min(1).optional(),
+  detectedLanguage: LanguageSchema.optional(),
+  voiceName: z.enum(['hi-IN-SwaraNeural', 'en-IN-NeerjaNeural']).optional(),
+  languageSwitched: z.boolean().optional(),
   followUpQuestion: z.string().nullable(),
   aiAvailable: z.boolean(),
   safetyNotice: z.string().optional(),
+});
+
+export const ScamSummaryRequestSchema = z.object({
+  conversationHistory: z.array(ConversationTurnSchema).min(1).max(30),
+  classification: ScamClassificationSchema.default('NOT_SURE'),
+  preferredLanguage: LanguageSchema.default('hi-IN'),
 });
 
 export const EmergencyStartRequestSchema = z.object({

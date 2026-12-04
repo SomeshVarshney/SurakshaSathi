@@ -15,15 +15,15 @@ router.post('/start', validateBody(DrillStartRequestSchema), (req: Request, res:
   res.json(result);
 });
 
-router.post('/respond', validateBody(DrillRespondRequestSchema), (req: Request, res: Response) => {
+router.post('/respond', validateBody(DrillRespondRequestSchema), async (req: Request, res: Response) => {
   const { scenarioId, response, turn } = req.body;
-  const result = respondDrill(scenarioId, response, turn);
+  const result = await respondDrill(scenarioId, response, turn);
   res.json(result);
 });
 
-router.post('/evaluate', validateBody(DrillEvaluateRequestSchema), (req: Request, res: Response) => {
+router.post('/evaluate', validateBody(DrillEvaluateRequestSchema), async (req: Request, res: Response) => {
   const { scenarioId } = req.body;
-  const result = evaluateDrill(scenarioId);
+  const result = await evaluateDrill(scenarioId);
   res.json(result);
 });
 

@@ -3,11 +3,14 @@ import dotenv from 'dotenv';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
+import path from 'path';
 import drillRoutes from './routes/drillRoutes';
 import emergencyRoutes from './routes/emergencyRoutes';
 import scamRoutes from './routes/scamRoutes';
+import voiceRoutes from './routes/voiceRoutes';
 import { aiService } from './services/aiService';
 
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config();
 
 export function createApp() {
@@ -20,7 +23,7 @@ export function createApp() {
       methods: ['GET', 'POST'],
     })
   );
-  app.use(express.json({ limit: '200kb' }));
+  app.use(express.json({ limit: '5mb' }));
 
   const limiter = rateLimit({
     windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS) || 60_000,
@@ -42,6 +45,7 @@ export function createApp() {
   app.use('/api/scam', scamRoutes);
   app.use('/api/emergency', emergencyRoutes);
   app.use('/api/drill', drillRoutes);
+  app.use('/api/voice', voiceRoutes);
 
   return app;
 }

@@ -1,6 +1,8 @@
 import crypto from 'crypto';
+import { buildDrillCallerPrompt, buildDrillEvaluationPrompt } from '../prompts/drillAssistant';
 import { DrillScenarioId, SupportedLanguage } from '../schemas/apiSchemas';
-import { sanitizeUserInput } from './safetyService';
+import { aiService } from './aiService';
+import { sanitizeUserInput, validateModelOutput } from './safetyService';
 
 interface DrillSession {
   scenarioId: string;
@@ -113,7 +115,7 @@ export function startDrill(scenario: DrillScenarioId, language: SupportedLanguag
   };
 }
 
-export function respondDrill(scenarioId: string, rawResponse: string, turn: number) {
+export async function respondDrill(scenarioId: string, rawResponse: string, turn: number) {
   const session = drillSessions.get(scenarioId);
   if (!session) {
     return {
@@ -143,7 +145,6 @@ export function respondDrill(scenarioId: string, rawResponse: string, turn: numb
   if (refused) session.refusedCount += 1;
   if (questioned) session.questionedCount += 1;
 
-  const scripts = FOLLOWUP_SCRIPTS[session.scenario][session.language];
   const isComplete = turn >= 3 || (refused && turn >= 2);
 
   if (isComplete) {
@@ -158,6 +159,27 @@ export function respondDrill(scenarioId: string, rawResponse: string, turn: numb
     };
   }
 
+  // Try AI-generated caller response if configured, with post-AI safety check and deterministic fallback
+  if (aiService.isConfigured()) {
+    const history = session.turns.map((t) => `${t.role === 'caller' ? 'Caller' : 'User'}: ${t.text}`).join('\n');
+    const aiRes = await aiService.generateJSON<{ callerResponse?: string; shouldEnd?: boolean }>(
+      buildDrillCallerPrompt(session.scenario, session.language),
+      `Conversation so far:\n${history}\nRespond as the fictional caller (turn ${turn + 1} of 3).`
+    );
+    if (aiRes.ok && aiRes.data?.callerResponse) {
+      const check = validateModelOutput(aiRes.data.callerResponse);
+      if (check.isSafe && check.sanitizedText.length > 0) {
+        session.turns.push({ role: 'caller', text: check.sanitizedText });
+        return {
+          callerResponse: check.sanitizedText,
+          isComplete: Boolean(aiRes.data.shouldEnd),
+          safetyWarning: null,
+        };
+      }
+    }
+  }
+
+  const scripts = FOLLOWUP_SCRIPTS[session.scenario][session.language];
   const nextLine = scripts[Math.min(turn - 1, scripts.length - 1)];
   session.turns.push({ role: 'caller', text: nextLine });
 
@@ -168,7 +190,7 @@ export function respondDrill(scenarioId: string, rawResponse: string, turn: numb
   };
 }
 
-export function evaluateDrill(scenarioId: string) {
+export async function evaluateDrill(scenarioId: string) {
   const session = drillSessions.get(scenarioId);
   if (!session) {
     return {
@@ -178,6 +200,42 @@ export function evaluateDrill(scenarioId: string) {
       feedback: 'Please try a fresh scam drill.',
       recommendedResponse: 'I will verify directly using the official customer-care number.',
     };
+  }
+
+  if (aiService.isConfigured() && !session.sensitiveShared) {
+    const history = session.turns.map((t) => `${t.role === 'caller' ? 'Caller' : 'User'}: ${t.text}`).join('\n');
+    const aiEval = await aiService.generateJSON<{
+      score?: number;
+      recognizedWarnings?: string[];
+      missedWarnings?: string[];
+      feedback?: string;
+      recommendedResponse?: string;
+    }>(
+      buildDrillEvaluationPrompt(session.language),
+      `Scenario: ${session.scenario}\nTranscript:\n${history}`
+    );
+
+    if (
+      aiEval.ok &&
+      aiEval.data &&
+      typeof aiEval.data.score === 'number' &&
+      Array.isArray(aiEval.data.recognizedWarnings) &&
+      Array.isArray(aiEval.data.missedWarnings) &&
+      typeof aiEval.data.feedback === 'string' &&
+      typeof aiEval.data.recommendedResponse === 'string'
+    ) {
+      const feedbackCheck = validateModelOutput(aiEval.data.feedback);
+      const recCheck = validateModelOutput(aiEval.data.recommendedResponse);
+      if (feedbackCheck.isSafe && recCheck.isSafe) {
+        return {
+          score: Math.max(0, Math.min(100, Math.round(aiEval.data.score))),
+          recognizedWarnings: aiEval.data.recognizedWarnings.slice(0, 5),
+          missedWarnings: aiEval.data.missedWarnings.slice(0, 5),
+          feedback: feedbackCheck.sanitizedText,
+          recommendedResponse: recCheck.sanitizedText,
+        };
+      }
+    }
   }
 
   const recognizedWarnings: string[] = [];

@@ -1,13 +1,24 @@
 import { ArrowLeft, Image as ImageIcon, Loader2, Send, Volume2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { createWorker } from 'tesseract.js';
+import { BilingualSummaryCard } from '../../components/BilingualSummaryCard';
+import { ConversationalVoicePanel } from '../../components/ConversationalVoicePanel';
 import { ResultCard } from '../../components/ResultCard';
 import { VoiceButton } from '../../components/VoiceButton';
 import { useLanguage } from '../../hooks/useLanguage';
 import { apiService } from '../../services/apiService';
 import { voiceService } from '../../services/voiceService';
-import { FollowUpAnswer, ScamAnalyzeResponse, SyntheticScamExample } from '../../types';
+import {
+  BilingualSummaryResponse,
+  ConversationState,
+  ConversationTurn,
+  FollowUpAnswer,
+  ScamAnalyzeResponse,
+  ScamClassification,
+  SupportedLanguage,
+  SyntheticScamExample,
+} from '../../types';
 
 export function ScamCheckPage() {
   const { language } = useLanguage();
@@ -16,41 +27,188 @@ export function ScamCheckPage() {
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [followUpInput, setFollowUpInput] = useState('');
   const [result, setResult] = useState<ScamAnalyzeResponse | null>(null);
+  const [bilingualSummary, setBilingualSummary] = useState<BilingualSummaryResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [examples, setExamples] = useState<SyntheticScamExample[]>([]);
 
+  // Hands-free conversation state
+  const [convActive, setConvActive] = useState(false);
+  const [convState, setConvState] = useState<ConversationState>('ready');
+  const [isMuted, setIsMuted] = useState(false);
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const [aiMessage, setAiMessage] = useState('');
+  const [detectedLang, setDetectedLang] = useState<SupportedLanguage | undefined>(undefined);
+  const [voiceWarning, setVoiceWarning] = useState<string | null>(null);
+
+  const historyRef = useRef<ConversationTurn[]>([]);
+  const recentLangRef = useRef<SupportedLanguage>(language);
+  const latestClassificationRef = useRef<ScamClassification>('NOT_SURE');
+
   const greeting =
     language === 'hi-IN'
-      ? 'Namaste! Aap mujhe woh message ya call bataiye jiske baare mein aapko shak hai.'
+      ? 'नमस्ते! आप मुझे वह मैसेज या कॉल बताइए जिसके बारे में आपको शक है।'
       : language === 'hinglish'
         ? 'Namaste! Mujhe woh message ya call batayein jis par aapko doubt hai.'
         : 'Tell me about the message or call that concerns you.';
 
+  const handleConversationalUtterance = useCallback(
+    async (utterance: string) => {
+      setLiveTranscript(utterance);
+      setConvState('thinking');
+      setError(null);
+
+      const userTurn: ConversationTurn = {
+        role: 'user',
+        text: utterance,
+        language: recentLangRef.current,
+      };
+      const updatedHistory = [...historyRef.current, userTurn];
+      historyRef.current = updatedHistory;
+
+      try {
+        const res = await apiService.analyzeScam(utterance, language, [], {
+          recentLanguage: recentLangRef.current,
+          conversationHistory: updatedHistory,
+        });
+
+        const replyLang = res.detectedLanguage || language;
+        recentLangRef.current = replyLang;
+        setDetectedLang(replyLang);
+        latestClassificationRef.current = res.classification;
+        setResult(res);
+
+        const spokenDisplay = res.followUpQuestion
+          ? `${res.spokenResponse} ${res.followUpQuestion}`
+          : res.spokenResponse;
+        const speechPayload = res.speechText || spokenDisplay;
+
+        setAiMessage(spokenDisplay);
+        historyRef.current = [
+          ...updatedHistory,
+          { role: 'assistant', text: spokenDisplay, language: replyLang },
+        ];
+
+        await voiceService.speak(speechPayload, replyLang, {
+          autoResumeListening: true,
+        });
+        setVoiceWarning(voiceService.getVoiceWarning());
+      } catch (err) {
+        setConvState('error');
+        setError(err instanceof Error ? err.message : 'Network error during analysis.');
+      }
+    },
+    [language]
+  );
+
   useEffect(() => {
-    voiceService.speak(greeting, language);
+    voiceService.setCallbacks({
+      onTranscript: (txt) => {
+        setLiveTranscript(txt);
+        setMessage(txt);
+      },
+      onConversationStateChange: (nextState, detail) => {
+        setConvState(nextState);
+        if (nextState === 'error' && detail) {
+          setError(detail);
+        }
+      },
+      onUtteranceComplete: (finalText) => {
+        handleConversationalUtterance(finalText);
+      },
+    });
+  }, [handleConversationalUtterance]);
+
+  useEffect(() => {
     apiService.getScamExamples().then(setExamples).catch(() => {});
     return () => {
-      voiceService.cancelSpeech();
-      voiceService.stopListening();
+      voiceService.endConversation();
     };
-  }, [language]);
+  }, []);
+
+  const handleStartConversation = () => {
+    setError(null);
+    setBilingualSummary(null);
+    setResult(null);
+    setLiveTranscript('');
+    setAiMessage(greeting);
+    historyRef.current = [{ role: 'assistant', text: greeting, language }];
+    recentLangRef.current = language;
+    setConvActive(true);
+    setIsMuted(false);
+    voiceService.startConversation(language);
+  };
+
+  const handleEndConversation = async () => {
+    voiceService.endConversation();
+    setConvActive(false);
+    setConvState('ready');
+    setIsMuted(false);
+
+    if (historyRef.current.some((t) => t.role === 'user')) {
+      setLoading(true);
+      try {
+        const sum = await apiService.getScamSummary(
+          historyRef.current,
+          latestClassificationRef.current,
+          recentLangRef.current
+        );
+        setBilingualSummary(sum);
+      } catch {
+        // Ignore summary error if offline
+      } finally {
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleToggleMute = () => {
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+    voiceService.setMuted(nextMuted);
+  };
+
+  const handleInterrupt = () => {
+    setLiveTranscript('');
+    voiceService.interruptAndListen();
+  };
 
   const runAnalysis = async (msgText: string, answers: FollowUpAnswer[]) => {
     if (!msgText.trim()) return;
     setLoading(true);
     setError(null);
+    setBilingualSummary(null);
+
+    const userTurn: ConversationTurn = { role: 'user', text: msgText.trim(), language };
+    historyRef.current = [...historyRef.current, userTurn];
+
     try {
-      const res = await apiService.analyzeScam(msgText.trim(), language, answers);
+      const res = await apiService.analyzeScam(msgText.trim(), language, answers, {
+        recentLanguage: recentLangRef.current,
+        conversationHistory: historyRef.current,
+      });
+
+      const replyLang = res.detectedLanguage || language;
+      recentLangRef.current = replyLang;
+      setDetectedLang(replyLang);
+      latestClassificationRef.current = res.classification;
+
       if (res.followUpQuestion && answers.length < 2) {
         setPendingQuestion(res.followUpQuestion);
         setResult(null);
-        voiceService.speak(res.followUpQuestion, language);
+        voiceService.speak(res.followUpQuestion, replyLang, { autoResumeListening: false });
       } else {
         setPendingQuestion(null);
         setResult(res);
-        voiceService.speak(res.spokenResponse, language);
+        historyRef.current = [
+          ...historyRef.current,
+          { role: 'assistant', text: res.spokenResponse, language: replyLang },
+        ];
+        voiceService.speak(res.speechText || res.spokenResponse, replyLang, {
+          autoResumeListening: false,
+        });
+        setVoiceWarning(voiceService.getVoiceWarning());
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not check message. Please try again.');
@@ -92,42 +250,64 @@ export function ScamCheckPage() {
   };
 
   const handleReset = () => {
-    voiceService.cancelSpeech();
+    voiceService.endConversation();
+    setConvActive(false);
     setMessage('');
     setFollowUpAnswers([]);
     setPendingQuestion(null);
     setFollowUpInput('');
     setResult(null);
+    setBilingualSummary(null);
+    setLiveTranscript('');
+    setAiMessage('');
+    historyRef.current = [];
     setError(null);
-    voiceService.speak(greeting, language);
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-6 space-y-6">
+    <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
       <div className="flex items-center justify-between">
         <Link
           to="/"
-          className="min-h-[48px] inline-flex items-center gap-2 text-navy-900 font-bold text-lg px-3 py-2 rounded-xl hover:bg-slate-200"
+          className="min-h-[48px] inline-flex items-center gap-2 text-slate-900 font-bold text-lg px-3 py-2 rounded-xl hover:bg-slate-200"
         >
           <ArrowLeft className="w-6 h-6" />
           {language === 'en-IN' ? 'Home' : 'Wapas'}
         </Link>
         <button
           type="button"
-          onClick={() => voiceService.speak(greeting, language)}
-          className="min-h-[48px] inline-flex items-center gap-2 text-navy-800 font-semibold text-base px-3 py-2 rounded-xl bg-navy-50 hover:bg-navy-100"
+          onClick={() => voiceService.speak(greeting, language, { autoResumeListening: false })}
+          className="min-h-[48px] inline-flex items-center gap-2 text-[#1d5ce6] font-bold text-base px-4 py-2 rounded-xl bg-[#eef3fd] hover:bg-[#dce7fc]"
         >
           <Volume2 className="w-5 h-5" />
           {language === 'en-IN' ? 'Listen' : 'Sunein'}
         </button>
       </div>
 
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 space-y-4">
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-navy-900">
-          {language === 'en-IN' ? 'Is This a Scam?' : 'Kya Yeh Scam Hai?'}
+      <div className="soft-card rounded-3xl p-6 border border-slate-100 space-y-2">
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+          {language === 'hi-IN' ? 'क्या यह स्कैम है?' : language === 'hinglish' ? 'Kya Yeh Scam Hai?' : 'Is This a Scam?'}
         </h1>
-        <p className="text-xl text-slate-700 leading-relaxed">{greeting}</p>
+        <p className="text-lg text-slate-600 leading-relaxed">{greeting}</p>
       </div>
+
+      {/* Hands-Free Real-Time Conversational Voice Panel */}
+      <ConversationalVoicePanel
+        state={convState}
+        isActive={convActive}
+        isMuted={isMuted}
+        liveTranscript={liveTranscript}
+        aiMessage={aiMessage}
+        detectedLanguage={detectedLang}
+        voiceWarning={voiceWarning}
+        errorMessage={error}
+        onStart={handleStartConversation}
+        onEnd={handleEndConversation}
+        onToggleMute={handleToggleMute}
+        onInterrupt={handleInterrupt}
+      />
+
+      {bilingualSummary && <BilingualSummaryCard data={bilingualSummary} />}
 
       {result ? (
         <ResultCard result={result} onReset={handleReset} />
@@ -140,10 +320,7 @@ export function ScamCheckPage() {
           </p>
           <p className="text-2xl font-bold text-slate-900">{pendingQuestion}</p>
 
-          <VoiceButton
-            onTranscript={(txt) => setFollowUpInput(txt)}
-            disabled={loading}
-          />
+          <VoiceButton onTranscript={(txt) => setFollowUpInput(txt)} disabled={loading} />
 
           <div className="flex gap-2">
             <input
@@ -151,13 +328,13 @@ export function ScamCheckPage() {
               value={followUpInput}
               onChange={(e) => setFollowUpInput(e.target.value)}
               placeholder={language === 'en-IN' ? 'Or type your answer...' : 'Ya yahan likhein...'}
-              className="flex-1 min-h-[52px] text-lg px-4 py-2 rounded-xl border-2 border-slate-300 focus:border-navy-800 focus:outline-none"
+              className="flex-1 min-h-[52px] text-lg px-4 py-2 rounded-xl border-2 border-slate-300 focus:border-[#1d5ce6] focus:outline-none"
             />
             <button
               type="button"
               onClick={handleFollowUpSubmit}
               disabled={loading || !followUpInput.trim()}
-              className="min-h-[52px] px-6 bg-navy-800 text-white font-bold text-lg rounded-xl hover:bg-navy-900 disabled:opacity-50 inline-flex items-center gap-2"
+              className="min-h-[52px] px-6 bg-[#1d5ce6] text-white font-bold text-lg rounded-xl hover:bg-[#174bc0] disabled:opacity-50 inline-flex items-center gap-2"
             >
               {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
               {language === 'en-IN' ? 'Send' : 'Bhejein'}
@@ -165,21 +342,16 @@ export function ScamCheckPage() {
           </div>
         </div>
       ) : (
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 space-y-6">
-          <VoiceButton
-            onTranscript={(txt) => setMessage(txt)}
-            disabled={loading}
-          />
-
+        <div className="soft-card rounded-3xl p-6 border border-slate-100 space-y-5">
           <div className="space-y-2">
             <label htmlFor="scam-message-input" className="block text-lg font-bold text-slate-800">
               {language === 'en-IN'
-                ? 'Message or call details (you can speak, paste, or upload a screenshot):'
-                : 'Message ya call ki jankari (boliye, paste karein, ya screenshot dalein):'}
+                ? 'Or paste a message / upload a screenshot:'
+                : 'Ya message paste karein / screenshot upload karein:'}
             </label>
             <textarea
               id="scam-message-input"
-              rows={4}
+              rows={3}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder={
@@ -187,12 +359,12 @@ export function ScamCheckPage() {
                   ? 'Example: Someone called saying my bank KYC will be blocked...'
                   : 'Jaise: Kisi ne call karke kaha ki bank KYC band ho jayega...'
               }
-              className="w-full text-xl p-4 rounded-xl border-2 border-slate-300 focus:border-navy-800 focus:outline-none"
+              className="w-full text-xl p-4 rounded-2xl border-2 border-slate-200 focus:border-[#1d5ce6] focus:outline-none"
             />
           </div>
 
           <div className="flex flex-wrap gap-3">
-            <label className="min-h-[54px] inline-flex items-center justify-center gap-2 bg-slate-100 border-2 border-slate-300 text-slate-900 font-bold text-lg px-5 py-3 rounded-xl cursor-pointer hover:bg-slate-200">
+            <label className="min-h-[54px] inline-flex items-center justify-center gap-2 bg-slate-100 border-2 border-slate-200 text-slate-900 font-bold text-lg px-5 py-3 rounded-2xl cursor-pointer hover:bg-slate-200">
               {ocrLoading ? <Loader2 className="w-6 h-6 animate-spin" /> : <ImageIcon className="w-6 h-6" />}
               <span>
                 {ocrLoading
@@ -214,7 +386,7 @@ export function ScamCheckPage() {
               type="button"
               onClick={() => runAnalysis(message, [])}
               disabled={loading || !message.trim()}
-              className="min-h-[54px] flex-1 inline-flex items-center justify-center gap-2 bg-emerald-700 text-white font-extrabold text-xl px-6 py-3 rounded-xl hover:bg-emerald-800 disabled:opacity-50 shadow"
+              className="min-h-[54px] flex-1 inline-flex items-center justify-center gap-2 bg-[#1d5ce6] text-white font-extrabold text-xl px-6 py-3 rounded-2xl hover:bg-[#174bc0] disabled:opacity-50 shadow"
             >
               {loading ? <Loader2 className="w-6 h-6 animate-spin" /> : <Send className="w-6 h-6" />}
               {language === 'en-IN' ? 'Check Now' : 'Abhi Jaanch Karein'}
@@ -222,7 +394,7 @@ export function ScamCheckPage() {
           </div>
 
           {examples.length > 0 && (
-            <div className="pt-4 border-t border-slate-200 space-y-2">
+            <div className="pt-4 border-t border-slate-100 space-y-2">
               <p className="text-base font-bold text-slate-600">
                 {language === 'en-IN' ? 'Try a sample message:' : 'Sample try karein:'}
               </p>
@@ -232,7 +404,7 @@ export function ScamCheckPage() {
                     key={ex.id}
                     type="button"
                     onClick={() => setMessage(ex.message)}
-                    className="min-h-[44px] text-base bg-navy-50 text-navy-900 font-semibold px-4 py-2 rounded-xl hover:bg-navy-100 border border-navy-100"
+                    className="min-h-[44px] text-base bg-[#eef3fd] text-[#1d5ce6] font-semibold px-4 py-2 rounded-xl hover:bg-[#dce7fc]"
                   >
                     {ex.title}
                   </button>
@@ -240,12 +412,6 @@ export function ScamCheckPage() {
               </div>
             </div>
           )}
-        </div>
-      )}
-
-      {error && (
-        <div className="bg-red-50 border-2 border-red-400 text-red-900 rounded-xl p-4 text-lg font-medium" role="alert">
-          {error}
         </div>
       )}
     </div>

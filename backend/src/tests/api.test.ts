@@ -133,6 +133,11 @@ describe('SurakshaSathi Backend APIs', () => {
 
   describe('Module C - Scam Drill', () => {
     it('runs a drill scenario, interrupts if OTP is shared, and evaluates', async () => {
+      vi.spyOn(aiService, 'generateJSON').mockResolvedValue({
+        ok: false,
+        aiAvailable: false,
+        error: 'Use deterministic drill fallback in unit test',
+      });
       const startRes = await request(app).post('/api/drill/start').send({
         scenario: 'digital_arrest',
         language: 'en-IN',
@@ -170,6 +175,27 @@ describe('SurakshaSathi Backend APIs', () => {
       expect(turn1.status).toBe(200);
       expect(turn1.body.isComplete).toBe(true);
       expect(turn1.body.safetyWarning).toBeTruthy();
+    });
+  });
+
+  describe('Shared Voice Transcription Fallback', () => {
+    it('returns 503 when transcription key is not configured', async () => {
+      const origGroq = process.env.GROQ_API_KEY;
+      const origGrok = process.env.GROK_API_KEY;
+      delete process.env.GROQ_API_KEY;
+      delete process.env.GROK_API_KEY;
+
+      const res = await request(app).post('/api/voice/transcribe').send({
+        audioBase64: 'SGVsbG8gd29ybGQ=',
+        mimeType: 'audio/webm',
+        language: 'en-IN',
+      });
+
+      if (origGroq) process.env.GROQ_API_KEY = origGroq;
+      if (origGrok) process.env.GROK_API_KEY = origGrok;
+
+      expect(res.status).toBe(503);
+      expect(res.body.available).toBe(false);
     });
   });
 });

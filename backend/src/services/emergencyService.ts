@@ -221,10 +221,39 @@ export function generateEmergencySummary(sessionId: string, language: SupportedL
       ? `Aapka incident summary taiyar hai. Kripaya turant 1930 par call karein aur apne bank ke official number par sampark karein. Sabhi messages aur receipts sambhal kar rakhein.`
       : `Your incident summary is ready. Please call 1930 immediately and contact your bank on its official number. Keep all messages and receipts safe.`;
 
+  const bilingualSummary = {
+    summary: {
+      english: `Incident Type: ${fields['Incident Type']}. Time: ${fields['Approximate Date/Time']}. Amount Lost: ${fields['Approximate Amount Lost']}. Payment Method: ${fields['Payment Method']}. Bank Contacted: ${fields['Bank Contacted']}. 1930 Contacted: ${fields['1930 Helpline Contacted']}.`,
+      hindi: `घटना का प्रकार: ${fields['Incident Type']}। समय: ${fields['Approximate Date/Time']}। राशि: ${fields['Approximate Amount Lost']}। माध्यम: ${fields['Payment Method']}। बैंक से संपर्क: ${fields['Bank Contacted']}। 1930 से संपर्क: ${fields['1930 Helpline Contacted']}।`,
+    },
+    classification: 'SCAM' as const,
+    warning_signs: {
+      english: ['Suspected digital fraud or unauthorized payment/contact reported by user.'],
+      hindi: ['यूज़र द्वारा संदिग्ध डिजिटल धोखाधड़ी या अनधिकृत लेन-देन की सूचना।'],
+    },
+    recommended_actions: {
+      english: [
+        'Call 1930 immediately or report on https://cybercrime.gov.in/.',
+        'Call your bank on its official number (from your app, website, or card) to report the transaction.',
+        'Preserve all messages and receipts without deleting them.',
+      ],
+      hindi: [
+        'तुरंत 1930 पर कॉल करें या https://cybercrime.gov.in/ पर रिपोर्ट करें।',
+        'अपने बैंक के आधिकारिक नंबर (ऐप, वेबसाइट या कार्ड के पीछे लिखा नंबर) पर संपर्क करें।',
+        'सभी मैसेज और रसीदें सुरक्षित रखें, उन्हें डिलीट न करें।',
+      ],
+    },
+    confirmed_facts: Object.entries(fields)
+      .filter(([, v]) => v !== 'Not provided' && v !== 'Not applicable')
+      .map(([k, v]) => `${k}: ${v}`),
+    unknown_information: missingFields,
+  };
+
   return {
     summary: summaryLines.join('\n'),
     spokenSummary,
     missingFields,
     fields,
+    bilingualSummary,
   };
 }

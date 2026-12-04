@@ -14,33 +14,36 @@ export function ResultCard({ result, onReset }: ResultCardProps) {
   const config = {
     SCAM: {
       bg: 'bg-red-50 border-red-400',
-      titleColor: 'text-red-800',
-      icon: <AlertTriangle className="w-14 h-14 text-red-700 shrink-0" />,
+      badge: 'bg-red-700 text-white',
+      titleColor: 'text-red-900',
+      icon: <AlertTriangle className="w-12 h-12 text-red-700 shrink-0" />,
       title:
         language === 'hi-IN'
-          ? 'Yeh scam lag raha hai'
+          ? 'यह स्कैम लग रहा है'
           : language === 'hinglish'
             ? 'Yeh SCAM lag raha hai'
             : 'This looks like a SCAM',
     },
     LOOKS_SAFE: {
       bg: 'bg-emerald-50 border-emerald-400',
-      titleColor: 'text-emerald-800',
-      icon: <CheckCircle2 className="w-14 h-14 text-emerald-700 shrink-0" />,
+      badge: 'bg-emerald-700 text-white',
+      titleColor: 'text-emerald-900',
+      icon: <CheckCircle2 className="w-12 h-12 text-emerald-700 shrink-0" />,
       title:
         language === 'hi-IN'
-          ? 'Yeh surakshit lag raha hai'
+          ? 'यह सुरक्षित लग रहा है'
           : language === 'hinglish'
             ? 'Yeh SAFE lag raha hai'
             : 'This LOOKS SAFE',
     },
     NOT_SURE: {
       bg: 'bg-amber-50 border-amber-400',
-      titleColor: 'text-amber-900',
-      icon: <HelpCircle className="w-14 h-14 text-amber-700 shrink-0" />,
+      badge: 'bg-amber-700 text-white',
+      titleColor: 'text-amber-950',
+      icon: <HelpCircle className="w-12 h-12 text-amber-700 shrink-0" />,
       title:
         language === 'hi-IN'
-          ? 'Pakka nahi keh sakte (Not Sure)'
+          ? 'पक्का नहीं कह सकते (सावधान रहें)'
           : language === 'hinglish'
             ? 'Sure nahi keh sakte (Not Sure)'
             : 'NOT SURE — Be Cautious',
@@ -48,14 +51,23 @@ export function ResultCard({ result, onReset }: ResultCardProps) {
   }[result.classification];
 
   return (
-    <div className={`border-2 rounded-2xl p-6 shadow-md space-y-5 ${config.bg}`}>
+    <div className={`border-2 rounded-3xl p-6 sm:p-7 shadow-lg space-y-5 ${config.bg}`}>
       <div className="flex items-center gap-4">
-        {config.icon}
-        <h2 className={`text-2xl sm:text-3xl font-extrabold ${config.titleColor}`}>{config.title}</h2>
+        <div className="w-16 h-16 rounded-2xl bg-white shadow-sm flex items-center justify-center shrink-0">
+          {config.icon}
+        </div>
+        <div className="space-y-1">
+          <span className={`inline-block text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full ${config.badge}`}>
+            {result.classification.replace('_', ' ')}
+          </span>
+          <h2 className={`text-2xl sm:text-3xl font-extrabold leading-tight ${config.titleColor}`}>
+            {config.title}
+          </h2>
+        </div>
       </div>
 
       {!result.aiAvailable && (
-        <div className="bg-white/80 border border-amber-300 rounded-xl p-3 text-base text-amber-900 font-medium">
+        <div className="bg-white/90 border border-amber-300 rounded-2xl p-4 text-base text-amber-950 font-semibold">
           {language === 'en-IN'
             ? 'Note: AI analysis is temporarily unavailable. Showing safe fallback guidance.'
             : 'Dhyan dein: AI jaanch abhi uplabdh nahi hai. Suraksha salah dikhayi ja rahi hai.'}
@@ -63,31 +75,31 @@ export function ResultCard({ result, onReset }: ResultCardProps) {
       )}
 
       {result.safetyNotice && (
-        <div className="bg-red-100 border border-red-400 rounded-xl p-4 text-lg font-bold text-red-900">
+        <div className="bg-red-100 border-2 border-red-400 rounded-2xl p-4 text-lg font-bold text-red-900">
           {result.safetyNotice}
         </div>
       )}
 
-      <div className="space-y-3 text-xl text-slate-900 leading-relaxed">
-        <p>
-          <span className="font-bold">
-            {language === 'hi-IN' ? 'Karan: ' : language === 'hinglish' ? 'Reason: ' : 'Reason: '}
+      <div className="grid grid-cols-1 gap-3 text-xl text-slate-900 leading-relaxed">
+        <div className="bg-white/90 rounded-2xl p-4 border border-slate-200/80">
+          <span className="font-extrabold text-navy-900 block text-sm uppercase tracking-wide mb-1">
+            {language === 'hi-IN' ? 'Karan' : 'Reason'}
           </span>
-          {result.reason}
-        </p>
-        <p>
-          <span className="font-bold">
-            {language === 'hi-IN' ? 'Kya karein: ' : language === 'hinglish' ? 'Kya karein: ' : 'What to do: '}
+          <p>{result.reason}</p>
+        </div>
+        <div className="bg-white/90 rounded-2xl p-4 border border-slate-200/80">
+          <span className="font-extrabold text-navy-900 block text-sm uppercase tracking-wide mb-1">
+            {language === 'hi-IN' ? 'Kya karein' : language === 'hinglish' ? 'Kya karein' : 'What to do'}
           </span>
-          {result.nextAction}
-        </p>
+          <p className="font-semibold">{result.nextAction}</p>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-3 pt-2">
         <button
           type="button"
           onClick={() => voiceService.speak(result.spokenResponse, language)}
-          className="min-h-[54px] flex-1 inline-flex items-center justify-center gap-2 bg-navy-800 text-white text-lg font-bold px-5 py-3 rounded-xl hover:bg-navy-900"
+          className="min-h-[56px] flex-1 inline-flex items-center justify-center gap-2 bg-navy-800 text-white text-lg font-bold px-5 py-3 rounded-2xl hover:bg-navy-900 shadow"
         >
           <Volume2 className="w-6 h-6" />
           {language === 'en-IN' ? 'Replay Voice' : 'Dobara Sunein'}
@@ -96,7 +108,7 @@ export function ResultCard({ result, onReset }: ResultCardProps) {
         <button
           type="button"
           onClick={onReset}
-          className="min-h-[54px] flex-1 inline-flex items-center justify-center gap-2 bg-white border-2 border-navy-800 text-navy-900 text-lg font-bold px-5 py-3 rounded-xl hover:bg-slate-100"
+          className="min-h-[56px] flex-1 inline-flex items-center justify-center gap-2 bg-white border-2 border-navy-800 text-navy-900 text-lg font-bold px-5 py-3 rounded-2xl hover:bg-slate-100"
         >
           <RotateCcw className="w-6 h-6" />
           {language === 'en-IN' ? 'Check Another' : 'Naya Message Check Karein'}
