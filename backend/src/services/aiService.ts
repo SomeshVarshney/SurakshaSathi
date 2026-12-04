@@ -89,7 +89,13 @@ class AIService {
           },
         });
 
-        const result = await model.generateContent(userPrompt);
+        const timeoutMs = Number(process.env.AI_CALL_TIMEOUT_MS) || 12000;
+        const result = await Promise.race([
+          model.generateContent(userPrompt),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error(`Gemini (${modelName}) timed out after ${timeoutMs}ms`)), timeoutMs)
+          ),
+        ]);
         const parsed = JSON.parse(stripJsonFences(result.response.text())) as T;
         return { ok: true, data: parsed };
       } catch (err) {
@@ -109,8 +115,10 @@ class AIService {
     const baseUrl = (process.env.GROQ_API_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/+$/, '');
 
     try {
+      const timeoutMs = Number(process.env.AI_CALL_TIMEOUT_MS) || 12000;
       const res = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
+        signal: AbortSignal.timeout(timeoutMs),
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,

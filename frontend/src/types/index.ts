@@ -72,6 +72,7 @@ export interface EmergencyStartResponse {
 
 export interface EmergencyCollectResponse {
   nextQuestion: string | null;
+  detectedLanguage?: SupportedLanguage;
   incidentData: Record<string, string>;
   completed: boolean;
   safetyNotice?: string;

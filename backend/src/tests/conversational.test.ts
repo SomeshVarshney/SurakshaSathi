@@ -109,4 +109,19 @@ describe('Bilingual Conversation Summary & Money-Lost Safety', () => {
     expect(res.body.spokenResponse).toContain('1930');
     expect(res.body.nextAction).toContain('1930');
   });
+
+  it('POST /api/emergency/collect switches question language to Hindi when user answers in Hindi', async () => {
+    const startRes = await request(app).post('/api/emergency/start').send({ language: 'en-IN' });
+    expect(startRes.status).toBe(200);
+
+    const collectRes = await request(app).post('/api/emergency/collect').send({
+      sessionId: startRes.body.sessionId,
+      answer: 'हाँ मेरे पैसे चले गए हैं।',
+      language: 'en-IN',
+    });
+
+    expect(collectRes.status).toBe(200);
+    expect(collectRes.body.detectedLanguage).toBe('hi-IN');
+    expect(collectRes.body.nextQuestion).toContain('कब हुई');
+  });
 });

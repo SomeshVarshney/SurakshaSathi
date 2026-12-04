@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { SupportedLanguage } from '../schemas/apiSchemas';
+import { detectUserLanguage } from './languageDetectionService';
 import { sanitizeUserInput } from './safetyService';
 
 export interface IncidentData {
@@ -44,7 +45,7 @@ const QUESTIONS: QuestionStep[] = [
   {
     key: 'lostMoney',
     prompts: {
-      'hi-IN': 'Kya aapne paise kho diye hain, ya sirf kisi ne aapse sampark kiya tha?',
+      'hi-IN': 'क्या आपके पैसे चले गए हैं, या सिर्फ किसी ने आपसे संपर्क किया था?',
       hinglish: 'Kya aapke paise chale gaye hain, ya sirf kisi ne call/message kiya tha?',
       'en-IN': 'Have you lost any money, or did someone only contact you?',
     },
@@ -52,8 +53,8 @@ const QUESTIONS: QuestionStep[] = [
   {
     key: 'incidentTime',
     prompts: {
-      'hi-IN': 'Yeh ghatna kab hui? (Jaise aaj subah, kal, ya kuch der pehle)',
-      hinglish: 'Yeh incident kab hua? (Jaise abhi, aaj subah, ya kal)',
+      'hi-IN': 'यह घटना कब हुई? जैसे आज सुबह, कल, या कुछ देर पहले।',
+      hinglish: 'Yeh incident kab hua? Jaise abhi, aaj subah, ya kal.',
       'en-IN': 'When did this happen?',
     },
   },
@@ -61,7 +62,7 @@ const QUESTIONS: QuestionStep[] = [
     key: 'amountLost',
     financialOnly: true,
     prompts: {
-      'hi-IN': 'Kitne paise gaye? Agar aap batana chahein.',
+      'hi-IN': 'लगभग कितने पैसे गए? अगर आप बताना चाहें।',
       hinglish: 'Kitne paise gaye? Agar aap batana chahein.',
       'en-IN': 'Approximately how much money was lost, if you wish to share?',
     },
@@ -70,7 +71,7 @@ const QUESTIONS: QuestionStep[] = [
     key: 'paymentMethod',
     financialOnly: true,
     prompts: {
-      'hi-IN': 'Payment kis madhyam se hua? UPI, bank transfer, card ya kuch aur?',
+      'hi-IN': 'पेमेंट किस माध्यम से हुआ? UPI, बैंक ट्रांसफर, कार्ड या कुछ और?',
       hinglish: 'Payment kis method se hua? UPI, bank transfer, card ya kuch aur?',
       'en-IN': 'Which payment method was used: UPI, bank transfer, card, or something else?',
     },
@@ -79,7 +80,7 @@ const QUESTIONS: QuestionStep[] = [
     key: 'transactionReference',
     financialOnly: true,
     prompts: {
-      'hi-IN': 'Kya aapke paas transaction reference number hai? Sirf tab batayein jab aap comfortable hon. OTP, PIN ya account details nahi.',
+      'hi-IN': 'क्या आपके पास ट्रांज़ैक्शन रेफरेंस नंबर है? केवल तभी बताएं जब आप सहज हों। OTP, PIN या खाता नंबर नहीं।',
       hinglish: 'Kya aapke paas transaction reference hai? Sirf tab batayein jab aap comfortable hon. OTP, PIN ya account details mat batayein.',
       'en-IN': 'Do you have a transaction reference ID? Share only if comfortable. Never share OTP, PIN, or account details.',
     },
@@ -87,7 +88,7 @@ const QUESTIONS: QuestionStep[] = [
   {
     key: 'bankContacted',
     prompts: {
-      'hi-IN': 'Kya aapne apne bank ko ya 1930 par inform kar diya hai?',
+      'hi-IN': 'क्या आपने अपने बैंक को या 1930 पर सूचित कर दिया है?',
       hinglish: 'Kya aapne apne bank ko ya 1930 par inform kar diya hai?',
       'en-IN': 'Have you already informed your bank or called 1930?',
     },
@@ -156,6 +157,12 @@ export function collectEmergencyAnswer(
   }
 
   const sanitized = sanitizeUserInput(rawAnswer, language);
+  const langDetect = !skip && sanitized.sanitizedText
+    ? detectUserLanguage(sanitized.sanitizedText, session.language, language)
+    : { detectedLanguage: session.language || language };
+  const activeLanguage = langDetect.detectedLanguage;
+  session.language = activeLanguage;
+
   const currentStep = QUESTIONS[session.stepIndex];
 
   if (currentStep) {
@@ -168,7 +175,7 @@ export function collectEmergencyAnswer(
       }
       if (currentStep.key === 'bankContacted') {
         const lower = sanitized.sanitizedText.toLowerCase();
-        session.data.helpline1930Contacted = /\b(1930|yes|haan|dono|both)\b/i.test(lower)
+        session.data.helpline1930Contacted = /\b(1930|yes|haan|dono|both)\b/i.test(lower) || /हाँ|हां/.test(sanitized.sanitizedText)
           ? sanitized.sanitizedText
           : 'Not provided';
       }
@@ -180,7 +187,8 @@ export function collectEmergencyAnswer(
   const completed = nextIdx >= QUESTIONS.length;
 
   return {
-    nextQuestion: completed ? null : QUESTIONS[nextIdx].prompts[language],
+    nextQuestion: completed ? null : QUESTIONS[nextIdx].prompts[activeLanguage],
+    detectedLanguage: activeLanguage,
     incidentData: session.data,
     completed,
     ...(sanitized.warningMessage ? { safetyNotice: sanitized.warningMessage } : {}),
