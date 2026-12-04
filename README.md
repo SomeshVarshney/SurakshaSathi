@@ -75,3 +75,14 @@ Evaluated 60 representative messages (Hindi/Hinglish, ambiguous/difficult, Engli
 - [API Contract](docs/API_CONTRACT.md)
 - [Safety Rules](docs/SAFETY_RULES.md)
 - [Testing Guide](docs/TESTING.md)
+- [Evaluation & Matrix Report](docs/EVALUATION_RESULTS.md)
+- [Project Requirements](requirements.md)
+- [ScamShield 60-Sample Benchmark Script](scripts/eval_scamshield.py)
+
+## Team & Member Contributions
+
+| Member | Role & Branch | Key Ownership |
+|---|---|---|
+| **Shourya Pachauri** *(Member 1)* | Scam Detection & AI Safety Lead (`feature/scam-detection`) | Module A (`ScamCheckPage.tsx`, `ResultCard.tsx`, `scamRoutes.ts`, `scamService.ts`, `scamAnalysis.ts`, `syntheticScams.ts`), Pre/Post-AI safety guardrails (`safetyService.ts`), Gemini + Groq LLM routing (`aiService.ts`), `SAFETY_RULES.md`, and live `eval_scamshield.py` dataset evaluation. |
+| **Somesh Varshney** *(Member 2)* | Emergency Response & Voice Engine Lead (`feature/emergency-response`) | Module B (`EmergencyPage.tsx`, `EmergencyBanner.tsx`, `emergencyRoutes.ts`, `emergencyService.ts`, `emergencyAssistant.ts`), hands-free conversational voice state machine (`voiceService.ts`, `ConversationalVoicePanel.tsx`), Edge TTS female voices (`ttsService.ts`, `voiceRoutes.ts`), and `API_CONTRACT.md`. |
+| **Ayush Gupta** *(Member 3)* | Scam Drill, Multilingual UI & QA Lead (`feature/scam-drill`) | Module C (`ScamDrillPage.tsx`, `drillRoutes.ts`, `drillService.ts`, `drillAssistant.ts`), Home Hub & Devanagari Hindi/Hinglish/English UX (`HomePage.tsx`, `LanguageSelector.tsx`, `useLanguage.tsx`, `App.tsx`), automatic language detection (`languageDetectionService.ts`), bilingual summaries (`summaryService.ts`, `BilingualSummaryCard.tsx`), Vitest/Supertest & Playwright E2E test suites, and `TESTING.md`. |
