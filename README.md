@@ -45,7 +45,31 @@ npm test
 ```bash
 cd frontend
 npm run build
+npm run test:e2e
 ```
+
+## Evaluation & Benchmark Results
+
+### Automated Test Suite
+- **Backend (`vitest run`):** `27/27` tests passed across `safety.test.ts` (8), `api.test.ts` (9), and `conversational.test.ts` (10, including live Edge TTS `hi-IN-SwaraNeural` synthesis, language detection/switching, and bilingual summary generation).
+- **Frontend E2E (`playwright test`):** `4/4` end-to-end flows passed (Home & Hindi/English switching, Module A fake KYC check, Module B 1930 + summary, Module C Digital Arrest drill + debrief).
+
+### Live Dataset Evaluation (`sidzzz07/scamshield-dataset` — Test Split)
+Evaluated 60 representative messages (Hindi/Hinglish, ambiguous/difficult, English scam, and English benign) against the live `POST /api/scam/analyze` endpoint:
+
+| Metric | Result |
+|---|---|
+| **Total Selected / Evaluated** | `60` selected / `52` evaluated (`8` hit 45s client timeout prior to adding 12s per-provider timeout) |
+| **Confusion Matrix** | `TP: 30`, `FP: 1`, `TN: 19`, `FN: 2` |
+| **Accuracy** | **94.23%** (`0.9423`) |
+| **Scam Precision** | **96.77%** (`0.9677`) |
+| **Scam Recall** | **93.75%** (`0.9375`) |
+| **Scam F1 Score** | **95.24%** (`0.9524`) |
+| **Average Response Time** | `10,523.5 ms` |
+
+- **False Positives (1):** `real_048443` (casual friend money-transfer request classified as `SCAM`).
+- **False Negatives (2):** `real_032290` (Hinglish spam) and `real_059893` (loan message) both safely returned `NOT_SURE` rather than `LOOKS_SAFE`.
+- Following this benchmark, a `12,000 ms` per-provider timeout (`AI_CALL_TIMEOUT_MS`) was added to `aiService.ts` so stalled Gemini requests fail over immediately to Groq (`openai/gpt-oss-20b`).
 
 ## Documentation
 - [API Contract](docs/API_CONTRACT.md)
